@@ -1,43 +1,80 @@
-# ASTrace: A Structural Approach to Code Provenance and Mitigating Generative Model Collapse
+# ASTHASH: Structural Provenance & Data-Flow Watermarking Protocol
 
-**Author:** Arna Nandi  
-**Published Prior Art DOI:** 10.5281/zenodo.20679888 
-**Date:** June 2026  
-**License:** Open Access / MIT (Defensive Publication)  
+**ASTHASH** is a compiler-level source code provenance and watermarking system that embeds verifiable structural signals inside the **Abstract Syntax Tree (AST)** rather than relying on fragile surface text, whitespace, or external file headers.
 
-## Abstract
-As large language models increasingly ingest programmatic data from public repositories, the phenomenon of "Model Collapse"—driven by the recursive training on synthetic, unverified code—presents a significant challenge to dataset integrity. While traditional lexical watermarks offer foundational attribution, they are inherently susceptible to standardization by automated syntax formatters. This paper proposes ASTrace, an architecture that embeds a cryptographic signature directly into the Abstract Syntax Tree (AST) of the source code. By deterministically transposing commutative mathematical nodes, isolating leaf-node execution, and injecting domain-contextualized asymmetrical padding, ASTrace establishes a robust, transformation-invariant provenance mechanism. This approach ensures runtime stability and preserves the cryptographic signature across diverse software engineering environments.
+This repository documents the protocol across three stages:
+- **Protocol V1 (Baseline):** Commutative operand transposition (`A + B` vs. `B + A`), leaf-node synchronization, heuristic environment profiling, and an 8-bit anchor preamble.
+- **Protocol V2 (Authenticated Passive Redundancy):** Asymmetric **ECDSA** signing over a macro-topological control-flow fingerprint, **Triple Modular Redundancy (TMR)** across three AST channels, and **Reed–Solomon `RS(84, 64)` over `GF(2^8)`** error correction—evaluated across a **200-file** production Python corpus.
+- **Protocol V3 (Active Data-Flow Graph Permutation — *In Progress*):** Zero-bloat statement permutation encoding using **Bernstein's data-dependency conditions** and **Lehmer (factorial-base) ranking** over independent assignment blocks (`asthash_v3_analyzer.py` and `asthash_v3_permutations.py`).
 
-## I. Introduction
-The curation of pristine, human-generated training data is critical for the continued advancement of generative artificial intelligence. The inadvertent integration of synthetic, AI-generated code into training pipelines can lead to mathematical distribution shifts, commonly referred to as Model Collapse. Establishing reliable data provenance is therefore a priority for the research community.
+---
 
-Current methodologies often utilize lexical watermarking—such as specific comment structures or variable naming conventions. While conceptually sound, these methods experience practical limitations in modern software environments where automated formatting tools (e.g., Black, Prettier) are standard practice. Because formatters normalize lexical representations, surface-level watermarks are frequently discarded during routine code maintenance. This necessitates a paradigm shift towards structural attribution methodologies that persist independent of typographical layout.
+## Why AST-Level Provenance?
 
-## II. Structural Transposition of the Abstract Syntax Tree
-To achieve format-agnostic provenance, ASTrace operates at the compiler level by manipulating the Abstract Syntax Tree (AST). The core mechanism leverages the mathematical property of commutativity within binary operations, specifically addition and multiplication.
+External metadata shells (such as C2PA headers) can be stripped when raw source files are scraped or mirrored into training pipelines, while lexical or whitespace watermarks are routinely erased by code formatters (`Black`, `Ruff`, `isort`, `autopep8`).
 
-Because the expressions `A + B` and `B + A` yield identical execution states, their logical nodes can be safely transposed. ASTrace utilizes a SHA-256 cryptographic hash of a user-defined key to generate a 256-bit sequence. During AST traversal, the engine aligns the absolute alphabetical weight of the left and right operational branches with the corresponding bit in the cryptographic sequence. This embeds a persistent mathematical fingerprint into the program's structural graph, rendering it entirely immune to lexical standardizations.
+ASTHASH operates directly on program structure:
+- **Protocol V1** proved invariance to visual formatting in linear $O(N)$ time, but broke (`0.0%` survival) under AST canonicalization and constant folding.
+- **Protocol V2** introduced cryptographic authenticity and multi-channel redundancy, surviving local canonicalization and identifier renaming (`100.0%` on valid/parsed cases), while exposing real operational limits against global dead-code elimination (`Autoflake`, `Pyupgrade`), pattern-guided white-box removal, and heavy AST node growth (`+2530.42%`).
+- **Protocol V3** shifts away from passive dummy-node injection toward encoding payload bits directly into the execution order of pure, mutually independent statements (`Δ_N = 0.0%` node bloat on permuted blocks).
 
-## III. Execution Safety and Cryptographic Synchronization
-Manipulating an Abstract Syntax Tree introduces inherent risks to runtime logic and verification fidelity. To ensure absolute programmatic stability, ASTrace enforces two strict architectural constraints.
+---
 
-### A. Mitigation of Short-Circuit Evaluation Risks
-Unlike basic arithmetic, Boolean logic (such as logical AND/OR) evaluates sequentially. Altering the order of conditional statements may result in fatal runtime errors if dependencies are not met (short-circuiting). Consequently, the ASTrace engine employs a pre-processing safety scanner that exclusively isolates pure mathematical nodes (`ast.Add`, `ast.Mult`) and entirely bypasses any branches containing function calls or complex conditionals.
+## Protocol V2: 200-File Metrology Summary
 
-### B. Leaf-Node Isolation and Graph Inversion Prevention
-A significant challenge in structural cryptography is maintaining synchronization between the encoder and the decoder. If a parent mathematical node is transposed, the sequential reading order of its nested child nodes is inverted, which can desynchronize the signature extraction process. To resolve this, ASTrace utilizes "Leaf-Node Isolation." The engine is constrained to transpose only terminal mathematical nodes that do not contain further nested operations. This guarantees that the verification decoder evaluates the tree in the precise chronological order intended by the encoder, yielding a 100% verification confidence interval.
+Protocol V2 was benchmarked across a **200-file** corpus of production-style Python modules under formal security framing (**Game 1: Robustness** and **Game 3: Collision Resistance**), with 95% Wilson confidence intervals, **McNemar's test**, and **Matthews Correlation Coefficient (MCC)**.
 
-## IV. Asymmetrical Entropy Injection and Domain Camouflage
-A robust cryptographic signature requires sufficient physical nodes (entropy) to store the bitstream. Concise programmatic scripts may lack the natural nodes required for a secure SHA-256 hash. ASTrace addresses this through the autonomous injection of opaque predicates—artificial mathematical operations that evaluate benignly (e.g., `1 + 2`).
+### Headline Metrics (200-File Corpus)
+- **Baseline Verification:** `148 / 200` modules (`0.740` base recall, `0.851` base F1-score; `52` modules skipped due to insufficient safe structural sites)
+- **Clean / Collision Resistance (Game 3):** `TN = 200`, `FP = 0` (`1.0000` specificity, `0.0000` false positive rate)
+- **Overall Reliability:** `MCC = 0.76`
+- **Average Runtime:** `644.35 ms` encode / `378.28 ms` verify
+- **Payload Density & Structural Overhead:** `0.0595 bits/node` mean density; `+2530.42%` average AST node growth
 
-Crucially, this padding is *asymmetrical*. Utilizing distinct integers ensures that when the engine transposes the node to `2 + 1`, the alteration is distinctly readable by the decoder. To ensure these injected variables are not flagged or removed during routine human code review, ASTrace employs Contextual Stealth Padding, aligning the injection syntax with the specific domain of the host application:
+### Adversarial & Refactoring Results (Protocol V2)
 
-* **Web Server Frameworks:** Nodes are integrated into dictionary structures mimicking backend telemetry mapping (e.g., `_INTERNAL_TELEMETRY_MAP`).
-* **Machine Learning Pipelines:** Padding is formatted as static tensor initializations or matrix weight buffers.
-* **Cybersecurity Networking:** Operations are structured as predefined packet buffer allocations or socket configurations.
-* **Game Engine Development:** Entropy is disguised as boundary coordinate caches for sprite rendering.
-* **Systems / DevOps Automation:** Variables are formatted as standard operating system exit codes or memory offsets.
-* **Data Science Libraries:** Padding takes the form of standalone, global memory flag allocations.
+| Transformation / Attack | Category | Survival Rate | Notes |
+| :--- | :--- | :---: | :--- |
+| `Black` | Lexical Formatter | `100.0%` | Preserves structural encoding |
+| `Ruff` | Lexical Formatter | `100.0%` | Preserves structural encoding |
+| AST Canonicalizer | Structural Pass | `100.0%` | `18.2%` node change ratio (`Δ_N`); `p < 0.001` vs. V1 via McNemar's test |
+| Identifier Renaming | Semantic Mutation | `100.0%` | Macro-topological structure ignores variable/function names |
+| `Pyupgrade` | Syntax Upgrader | `0.0%` | Rewrites/strips passive target constructs |
+| `Autoflake` | Dead-Code Elimination | `0.0%` | Prunes unreferenced/passive payload nodes |
+| Pattern-Guided White-Box | Targeted Removal | `0.0%` | Removes rigid `Tuple`/`List`/`BinOp`/`Constant` blocks (`0.0%` host `Δ_N`) |
 
-## V. Conclusion
-The preservation of human-authored datasets is imperative for the trajectory of machine learning. By migrating provenance signatures from the fragile lexical layer to the resilient structural layer of the Abstract Syntax Tree, ASTrace provides a mathematically verifiable, execution-safe mechanism for code attribution. Through the integration of leaf-node isolation and context-aware entropy padding, this architecture offers a highly scalable and unobtrusive framework suitable for diverse enterprise and open-source ecosystems.
+---
+
+## Protocol V3: What We Built So Far
+
+Protocol V3 targets **zero node bloat (`Δ_N = 0.0%`)** on permuted blocks by encoding bits into valid orderings of existing statements rather than injecting extra AST nodes.
+
+### 1. Data-Flow Dependency & Purity Analyzer (`asthash_v3_analyzer.py`)
+Before reordering any statements, the analyzer inspects each `ast.Assign` statement to collect:
+- **Read Set `R(S)`** (`ast.Name` and `ast.Attribute` with `ast.Load`)
+- **Write Set `W(S)`** (`ast.Name` and `ast.Attribute` with `ast.Store`)
+
+It enforces **Bernstein's conditions** across statements in a block so execution semantics remain invariant:
+- **RAW (Read-After-Write):** `W(A) ∩ R(B) = ∅`
+- **WAR (Write-After-Read):** `R(A) ∩ W(B) = ∅`
+- **WAW (Write-After-Write):** `W(A) ∩ W(B) = ∅`
+
+To avoid hidden side effects and aliasing bugs in Python, statements containing `Call`, `Yield`, `YieldFrom`, `Await`, `NamedExpr` (`:=`), or in-place `Subscript` / `Attribute` writes are treated as impure barriers that break a permutation block. For a block of `n` independent statements, whole-bit capacity is:
+
+$$\text{capacity}_{\text{bits}} = \lfloor \log_2(n!) \rfloor$$
+
+### 2. Canonical Order & Lehmer Permutation Encoder (`asthash_v3_permutations.py`)
+Because the decoder works from the watermarked code without needing the original file, both encoder and decoder derive the same rank-`0` baseline order by sorting statements deterministically via `ast.unparse(stmt)`.
+
+- **Encoding (`encode_rank_to_permutation`):** Maps an integer rank in $[0, n! - 1]$ to a permutation using Lehmer / factorial-base indexing and splices it back into `body[start_idx : end_idx + 1]`.
+- **Decoding (`decode_permutation_to_rank`):** Reconstructs the exact integer rank from the observed statement order and unpacks it back into bits (`embed_bits_in_body` / `extract_bits_from_body`).
+
+---
+
+## Quickstart (Protocol V3 Modules)
+
+Run the dependency analyzer and permutation round-trip test directly:
+
+```bash
+python asthash_v3_analyzer.py
+python asthash_v3_permutations.py
